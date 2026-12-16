@@ -1,0 +1,14 @@
+agent_id: alex-qa
+locations: [Singapore, Remote]
+titles: [QA Automation Engineer, SDET]
+keywords: [Selenium, Playwright, API testing]
+sites:
+  - { name: linkedin, enabled: true }
+exclude_companies: []
+exclude_titles: []
+requires_sponsorship: true
+daily_apply_cap: 5
+dry_run_default: true
+emergency_stop_file: agents/alex-qa/STOP
+min_match_score: 0.8
+discovery_min_match_score: 0.45

@@ -1,0 +1,57 @@
+version: 1
+pipelines:
+  setup:
+    steps:
+      - id: import
+        cmd: import
+        gate: required
+      - id: validate
+        cmd: validate
+        gate: required
+        on_fail: halt
+      - id: generate
+        cmd: generate
+        gate: required
+      - id: validate_artifacts
+        cmd: validate_artifacts
+        gate: required
+        on_fail: halt
+  full_hunt:
+    steps:
+      - id: validate
+        cmd: validate
+        gate: required
+        on_fail: halt
+      - id: generate
+        cmd: generate
+        gate: required
+      - id: search
+        cmd: search
+        gate: required
+      - id: tailor_batch
+        cmd: tailor
+        gate: required
+        foreach: queue
+      - id: apply_batch
+        cmd: apply
+        gate: required
+        foreach: queue
+        retry:
+          max: 1
+          on: [transient]
+        phases: [prepare, fill, pre_submit_audit, submit, verify_confirmation, rca_and_heal]
+        external_phases: [resolve_redirect, authenticate, fill_form, upload_resume, submit, verify, rca_and_heal]
+  apply_one:
+    steps:
+      - id: validate
+        cmd: validate
+        gate: required
+      - id: tailor
+        cmd: tailor
+        gate: required
+        single_job: true
+      - id: apply
+        cmd: apply
+        gate: required
+        single_job: true
+        external_phases: [resolve_redirect, authenticate, fill_form, upload_resume, submit, verify]

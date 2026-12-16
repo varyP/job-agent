@@ -1,0 +1,9 @@
+schema: cv-agent/v2
+id: alex-qa
+name: Alex Example Job Agent
+owner: Alex Example
+expected_name: Alex Example
+applicant_key: alex
+artifact_policy:
+  forbidden_strings: [Web3, iOS Engineer, Sample Exchange]
+  required_strings: []

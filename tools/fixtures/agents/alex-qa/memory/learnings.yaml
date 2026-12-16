@@ -1,0 +1,6 @@
+apply_outcomes: []
+screening_questions:
+  What is your level of proficiency in Chinese?:
+    answer: None
+    answer_if_required: None
+ats_patterns: {}

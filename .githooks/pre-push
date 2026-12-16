@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stops a push to the tool repo that contains personal data.
+exec node "$(git rev-parse --show-toplevel)/tools/scripts/check-private.mjs"

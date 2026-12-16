@@ -1,0 +1,30 @@
+{
+  "name": "job-agent-tools",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "cv-agent": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/cli.ts",
+    "prepare": "node scripts/install-hooks.mjs",
+    "check:private": "node scripts/check-private.mjs",
+    "test": "node --import ./scripts/test-setup.mjs --test \"dist/**/*.test.js\""
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.24.1",
+    "commander": "^13.1.0",
+    "pdf-parse": "^1.1.1",
+    "playwright": "^1.52.0",
+    "yaml": "^2.7.1",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "@types/pdf-parse": "^1.1.4",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}

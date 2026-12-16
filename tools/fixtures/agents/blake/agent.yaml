@@ -1,0 +1,9 @@
+schema: cv-agent/v2
+id: blake
+name: Blake Sample Job Agent
+owner: Blake Sample
+expected_name: Blake Sample
+applicant_key: blake
+artifact_policy:
+  forbidden_strings: []
+  required_strings: []

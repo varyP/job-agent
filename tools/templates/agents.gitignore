@@ -1,0 +1,14 @@
+# Ignore rules for the private profile repo (agents/).
+# The rules of the tool repo do not apply in here, so keep the secrets listed.
+*/memory/site_accounts.yaml
+*/memory/answers.yaml
+*/memory/easy_apply.yaml
+*/memory/llm/
+*/memory/llm-cache/
+*/output/
+*/harness/fixtures/live/
+*/STOP
+__pycache__/
+.env
+.DS_Store
+*.log

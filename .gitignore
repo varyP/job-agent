@@ -1,0 +1,13 @@
+# People's profiles live in their own private git repo inside this folder.
+/agents/
+
+node_modules/
+tools/dist/
+tools/.career-ops-render-*
+tools/python/__pycache__/
+tools/python/fixtures/
+.claude/
+.DS_Store
+.env
+*.log
+/scratch/

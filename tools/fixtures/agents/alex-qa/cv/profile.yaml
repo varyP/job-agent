@@ -1,0 +1,46 @@
+# An invented person. Use this file as the format example for a real profile.
+agent_id: alex-qa
+
+personal:
+  name: Alex Example
+  first_name: Alex
+  last_name: Example
+  email: alex@example.com
+  phone: "+65-00000000"
+  location: Singapore
+  links:
+    linkedin: linkedin.com/in/alex-example
+    github: github.com/alex-example
+
+summary: >-
+  QA engineer with 5 years in test automation for web and API products.
+
+skills:
+  - category: Test automation
+    items: [Selenium, Playwright, API testing]
+  - category: Languages
+    items: [TypeScript, Python, SQL]
+
+experience:
+  - company: Example Pte Ltd
+    title: QA Automation Engineer
+    dates: { start: "2022-01", end: null, current: true }
+    location: Singapore
+    bullets:
+      # claim_status is "verified" only when the person has confirmed the claim.
+      # Use "needs_user" for anything still to check: strict validation blocks it.
+      - id: exp_0_0
+        claim_status: verified
+        text: Built a Playwright regression suite that cut release testing from 3 days to 4 hours.
+      - id: exp_0_1
+        claim_status: verified
+        text: Added API tests for 40 endpoints and ran them on each pull request.
+
+education:
+  - institution: Example University
+    degree: Bachelor of Computing
+    dates: { start: "2015-08", end: "2019-05" }
+
+projects: []
+awards: []
+certifications: []

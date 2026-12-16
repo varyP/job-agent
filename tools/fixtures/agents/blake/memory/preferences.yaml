@@ -1,0 +1,14 @@
+agent_id: blake
+locations: [Singapore, Remote]
+titles: [Staff iOS Engineer]
+keywords: [Swift, SwiftUI]
+sites:
+  - { name: linkedin, enabled: true }
+exclude_companies: []
+exclude_titles: [Staff iOS Engineer]
+requires_sponsorship: false
+daily_apply_cap: 5
+dry_run_default: true
+emergency_stop_file: agents/blake/STOP
+min_match_score: 0.8
+discovery_min_match_score: 0.45

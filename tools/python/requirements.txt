@@ -1,0 +1,12 @@
+# Read-only JD enrichment fetcher for cv-agent.
+# Only needed when CV_AGENT_SCRAPLING_ENRICH=1. The Node side degrades
+# gracefully (no-op) if these are not installed.
+#
+# Install:
+#   python3 -m venv tools/python/.venv && source tools/python/.venv/bin/activate
+#   pip install -r tools/python/requirements.txt
+#   scrapling install      # one-time: downloads camoufox browser for StealthyFetcher
+#
+# jd_parse.py / test_jd_parse.py are stdlib-only and need NONE of the below.
+scrapling==0.4.8
+PyYAML>=6.0  # agents/<id>/memory/applications/list.py

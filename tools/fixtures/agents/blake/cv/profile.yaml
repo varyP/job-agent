@@ -1,0 +1,17 @@
+agent_id: blake
+personal:
+  name: Blake Sample
+  email: blake.sample@example.com
+  phone: "+65-11111111"
+  location: Singapore
+summary: iOS engineer who builds payment and trading apps.
+skills:
+  - category: Mobile
+    items: [Swift, SwiftUI]
+experience:
+  - company: Sample Pay
+    title: Senior iOS Engineer
+    dates: { start: "2021-02", end: null, current: true }
+    location: Singapore
+    bullets:
+      - { id: exp_0_0, claim_status: verified, text: Shipped card payments in a Swift app. }
