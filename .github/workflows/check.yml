@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   tools:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: tools
@@ -19,7 +19,7 @@ jobs:
           cache: npm
           cache-dependency-path: tools/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps chromium-headless-shell
+      - run: npx playwright install --with-deps chromium
       - run: npm run check:private
       - run: npm run build
       - run: npm test
