@@ -2,27 +2,21 @@
 
 Finds jobs, tailors your CV to each one, and fills in applications. It runs on your own computer.
 
-**Setting it up?** Give [START.md](START.md) to your AI agent (Claude Code, Codex, Cursor or similar).
+**To use it:** you need Git, Node.js 22 or newer, Google Chrome, and an AI agent that can run
+commands (Claude Code, Codex, Cursor or similar). Send your agent:
 
-Clone the repo on the computer where you want it to run:
+> Clone https://github.com/varyP/job-agent and follow PROMPT.md to set it up and run it for me.
 
-```bash
-git clone https://github.com/varyP/job-agent.git
-cd job-agent
-```
+Your agent asks for your CV and the facts it needs, tailors a CV for each job, applies only after you
+say "go live", and keeps track of every application.
 
-Open that folder in your AI coding agent and send:
-
-> Follow START.md to set this up for me. Ask for my CV and the facts you need,
-> show me the generated CV, and run in dry-run mode until I approve going live.
-
-You need Git, Node.js 22 or newer, and Google Chrome. Your agent handles the
-remaining setup. Keep your personal profile repo private if you back it up online.
+Keep your personal profile repo private if you back it up online.
 
 ## What is where
 
 | Path | Contents |
 |---|---|
+| `PROMPT.md` | What your AI agent follows: interview, tailored CVs, applying, tracking |
 | `START.md` | Setup, step by step |
 | `tools/` | The `cv-agent` command line tool ([README](tools/README.md)) |
 | `dashboard/` | Optional local web view of the job queue |
