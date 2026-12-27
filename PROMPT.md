@@ -37,6 +37,9 @@ Ask 3 to 5 questions at a time:
    vague, ask "how many, how much, how long?".
 5. Education, certifications, languages.
 
+If they are not a software tester, also build `skill_terms` as START.md step 4 describes. Without it no
+job can be matched.
+
 Show them the summary and every bullet, change what they correct, and continue only when they say
 "approved".
 
@@ -71,10 +74,19 @@ so they're never asked twice.
    claim.
 4. **They decide:** `approve --job <ids>`, `decline --job <ids>` (never ask again) or
    `park --job <ids>` (later).
-5. **Dry run:** `auto-apply --mode dry_run --json`. Show them what it would submit.
+   A yes also settles "already applied to this company" and similar checks for that job.
+5. **Dry run:** fills the real LinkedIn forms with Submit blocked. Show them what it would submit.
+
+   ```bash
+   CV_AGENT_LINKEDIN_SEARCH=1 node dist/cli.js --person <id> auto-apply --mode dry_run --json
+   ```
+
+   If a warning says the LinkedIn forms were not tested, fix that before going live.
 6. **Go live, only when they say so.** First tell them LinkedIn can restrict accounts that use
-   automation. Then set `auto_apply.live: true`, `auto_apply.mode: auto` and `auto_apply.daily_cap: 3`
-   in `agents/<id>/agent.yaml`, and run:
+   automation. Then set `auto_apply.live: true`, `auto_apply.mode: ask_once` and
+   `auto_apply.daily_cap: 3` in `agents/<id>/agent.yaml`. This applies only to jobs they approved.
+   Mode `auto` also applies to new matches **without asking first**, so use it only if they choose it
+   after you explain that. Run:
 
    ```bash
    CV_AGENT_LINKEDIN_SEARCH=1 CV_AGENT_LIVE_ADAPTER=1 node dist/cli.js --person <id> auto-apply --live --json

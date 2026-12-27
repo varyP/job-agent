@@ -208,6 +208,8 @@ export function registerPerson(opts: RegisterPersonOptions): RegisterPersonResul
     locations,
     titles,
     keywords,
+    // Skills adverts in this field ask for, including ones the person lacks. Testers can leave it empty.
+    skill_terms: [],
     sites: [
       { name: "linkedin", enabled: true },
       { name: "jobstreet", enabled: true },

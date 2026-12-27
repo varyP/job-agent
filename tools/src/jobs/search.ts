@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { loadPreferences, mockSearchJobs } from "./score.js";
-import { linkedInSearchJobs, SEARCH_UNAVAILABLE } from "./linkedin-search.js";
+import { linkedInSearchJobs, searchedRecently, SEARCH_UNAVAILABLE } from "./linkedin-search.js";
 import { saveQueue } from "../cv/tailor.js";
 import { isEnvEnabled } from "../person/env.js";
 import { JOBS_QUEUE } from "../paths.js";
@@ -18,7 +18,7 @@ export async function searchJobs(
 
   if (useLinkedIn) {
     try {
-      jobs = await linkedInSearchJobs(15, options.page, existingIds);
+      jobs = await linkedInSearchJobs(15, options.page, existingIds, searchedRecently(existing));
     } catch (e) {
       if ((e as Error).message === SEARCH_UNAVAILABLE) throw e;
       console.warn("LinkedIn search failed:", e);

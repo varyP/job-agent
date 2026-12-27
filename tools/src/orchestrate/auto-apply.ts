@@ -1,4 +1,7 @@
 import type { PersonContext } from "../person/context.js";
+import { skillTermsProblem } from "../cv/ats-score.js";
+import { profileToAtsText } from "../cv/generate.js";
+import { loadProfile } from "../profile.js";
 import { isEnvEnabled } from "../person/env.js";
 import { loadQueue, tailorJob } from "../cv/tailor.js";
 import { assertValidForPipeline } from "../cv/validate.js";
@@ -7,13 +10,12 @@ import { checkEmergencyStop } from "../harness/state.js";
 import { loadPreferences } from "../jobs/score.js";
 import {
   findApplication,
-  isTerminalStatus,
   listApplications,
   shouldSkipApplication,
   updateApplication,
 } from "../memory/applications.js";
 import { listPendingLlmRequests } from "../llm/requests.js";
-import { loadEasyApplyConfig, runEasyApplyBatch, type EasyApplyResult } from "../apply/easy-apply.js";
+import { loadEasyApplyConfig, reopenParked, runEasyApplyBatch, type EasyApplyResult } from "../apply/easy-apply.js";
 import { withPersonRunLock } from "./cron.js";
 import { publishSummary } from "./summary.js";
 import { dateKeyInTz, todayApplies } from "./ledger.js";
@@ -53,6 +55,8 @@ export interface AutoApplyResult {
 
 /** Listings found longer ago than this are mostly closed. */
 const MAX_LISTING_AGE_DAYS = 30;
+
+const isLinkedInJob = (j: JobEntry): boolean => /linkedin\.com\/jobs\/view/.test(j.url);
 
 const MODE_RANK: Record<AutoApplyMode, number> = {
   dry_run: 0,
@@ -109,11 +113,6 @@ export function selectAutoApplyCandidates(
   return queue
     .filter((job) => {
       if (job.status === "filtered" || job.status === "applied") return false;
-      if (job.match_score < minScore) return false;
-      if (mode === "auto" && opts.live) {
-        const age = (opts.now ?? new Date()).getTime() - Date.parse(job.scraped_at ?? "");
-        if (!(age < MAX_LISTING_AGE_DAYS * 86_400_000)) return false;
-      }
       const tracked = findApplication(
         {
           jobId: job.id,
@@ -123,9 +122,18 @@ export function selectAutoApplyCandidates(
         },
         person.paths.applicationsDir
       );
+      const saidYes = tracked?.status === "approved" && tracked.approved_by === "user";
+      if (!saidYes) {
+        if (job.match_score < minScore) return false;
+        if (mode === "auto" && opts.live) {
+          const age = (opts.now ?? new Date()).getTime() - Date.parse(job.scraped_at ?? "");
+          if (!(age < MAX_LISTING_AGE_DAYS * 86_400_000)) return false;
+        }
+      }
       if (tracked) {
         if (mode === "auto") {
-          if (isTerminalStatus(tracked.status) || tracked.status === "paused" || tracked.hold_reason) return false;
+          // "asked" means the person has not answered yet, so it is never applied to.
+          if (shouldSkipApplication(tracked.status) || tracked.status === "paused" || tracked.hold_reason) return false;
         } else if (shouldSkipApplication(tracked.status)) {
           return false;
         }
@@ -173,17 +181,38 @@ export async function runAutoApply(
       warnings.push("CV_AGENT_LIVE_ADAPTER=1 is not set; forcing dry-run");
     }
 
-    if (live) {
+    // Only when asked for by name: a dry run opens LinkedIn and fills the real forms, with Submit blocked.
+    const rehearse = opts.mode === "dry_run" && isEnvEnabled("LINKEDIN_SEARCH");
+    if (live || rehearse) {
       assertValidForPipeline(true);
     }
 
-    const easyApply = live && requestedMode === "auto" ? loadEasyApplyConfig() : null;
+    const easyApply = live || rehearse ? loadEasyApplyConfig() : null;
+    if (opts.mode === "dry_run" && !easyApply) {
+      warnings.push(
+        rehearse
+          ? "memory/easy_apply.yaml is missing, so the LinkedIn forms were not tested"
+          : "CV_AGENT_LINKEDIN_SEARCH=1 is not set, so the LinkedIn forms were not tested"
+      );
+    }
+    let easyResults: EasyApplyResult[] | undefined;
     if (easyApply) {
-      const jobs = batchLimit > 0
-        ? selectAutoApplyCandidates(person, "auto", Infinity, { live }).filter((j) => /linkedin\.com\/jobs\/view/.test(j.url))
+      const problem = skillTermsProblem(prefs, profileToAtsText(loadProfile()));
+      if (problem) warnings.push(problem);
+      if (live && !problem) {
+        const reopened = reopenParked(loadQueue(), easyApply, requestedMode === "auto" ? "approved" : "asked");
+        if (reopened.length) console.warn(`Reopened after a CV change: ${reopened.join(", ")}`);
+      }
+      const jobs = batchLimit > 0 && !problem
+        ? selectAutoApplyCandidates(person, requestedMode, Infinity, { live: true }).filter(isLinkedInJob)
         : [];
-      const results = await runEasyApplyBatch(jobs, easyApply, batchLimit);
-      publishSummary(person, results);
+      const results = await runEasyApplyBatch(jobs, easyApply, batchLimit, { submit: live });
+      easyResults = results;
+      warnings.push(...results.filter((r) => r.outcome === "stopped").map((r) => r.reason ?? "stopped"));
+      if (live) publishSummary(person, results, problem ? [problem] : []);
+    }
+    // Roles on other sites that the person approved still go through the pipeline below.
+    if (easyResults && requestedMode !== "ask_once") {
       return {
         person: person.id,
         mode: requestedMode,
@@ -193,12 +222,17 @@ export async function runAutoApply(
         remaining_before: remainingBefore,
         attempted: [],
         needs_llm_requests: [],
-        easy_apply: results,
-        warnings: [...warnings, ...results.filter((r) => r.outcome === "stopped").map((r) => r.reason ?? "stopped")],
+        easy_apply: easyResults,
+        warnings,
       };
     }
 
-    const candidates = selectAutoApplyCandidates(person, requestedMode, batchLimit, { live });
+    const done = easyResults?.filter((r) => r.outcome === "submitted").length ?? 0;
+    const candidates = easyResults
+      ? selectAutoApplyCandidates(person, requestedMode, Infinity, { live })
+          .filter((j) => !isLinkedInJob(j))
+          .slice(0, Math.max(0, batchLimit - done))
+      : selectAutoApplyCandidates(person, requestedMode, batchLimit, { live });
     const attempted: AutoApplyAttempt[] = [];
     const needsLlmIds: string[] = [];
     let pausedJobId: string | undefined;
@@ -305,6 +339,7 @@ export async function runAutoApply(
       attempted,
       paused_job_id: pausedJobId,
       needs_llm_requests: needsLlmIds,
+      ...(easyResults ? { easy_apply: easyResults } : {}),
       warnings,
     };
   });

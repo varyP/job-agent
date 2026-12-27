@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "playwright";
 import { parse as parseYaml } from "yaml";
 import { auditTextArtifact } from "../cv/audit-artifact.js";
-import { atsScore } from "../cv/ats-score.js";
+import { atsScore, MIN_ADVERT_TERMS, skillTermsFor } from "../cv/ats-score.js";
 import { profileToAtsText, profileToHtml } from "../cv/generate.js";
 import { keywordTailor } from "../cv/keyword-tailor.js";
 import { renderHtmlToPdf } from "../cv/pdf.js";
@@ -55,9 +56,19 @@ const SETTINGS_URL = "https://www.linkedin.com/jobs/application-settings/";
 const CONTACT_FIELDS = /^(email|phone country code|phone|mobile phone number|first name|last name)\b/i;
 /** Requirements a person should look at before applying. */
 const REVIEW_RE =
-  /singaporeans?( only)?|citizens?|permanent residents?|\bPRs?\b|mandarin|chinese|malay\b|servicenow|murex|avaloq|flexcube|cardlink|no (visa|sponsor)\w*|1[3-9]\+? years/gi;
+  /singaporeans?( only)?|\bcitizens?\b|permanent residents?|\bPRs?\b|mandarin|chinese|malay\b|servicenow|murex|avaloq|flexcube|cardlink|no (visa|sponsor)\w*|1[3-9]\+? years/gi;
 /** Only meaningful in the title: senior adverts often say "mentor junior testers". */
 const REVIEW_TITLE_RE = /\bintern(ship)?\b|\bjunior\b|\bgraduate\b|entry.level|early careers?|semiconductor|embedded|hardware/gi;
+
+const AI_RE = /generative ai|artificial intelligence|\bai\b|chatgpt/i;
+const BAN_RE = /prohibit|not (?:allowed|permitted|accept)|(?:do|must|should|may|can) ?not (?:use|submit|rely)|refrain from/i;
+
+/** The employer rules out AI in the application, so the person has to apply themselves. */
+export function bansAi(jd: string): boolean {
+  return jd
+    .split(/(?<=[.!?])\s+|\n+/)
+    .some((s) => AI_RE.test(s) && BAN_RE.test(s) && /application|applying|interview|resume|\bcv\b|cover letter/i.test(s));
+}
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** LinkedIn answers 429 after roughly ten quick page views. */
@@ -351,22 +362,72 @@ async function selectSavedCv(dialog: Locator, fileName: string): Promise<boolean
   return run();
 }
 
+const APPLIED_RE = /Applied \d|Applied now|Application submitted/i;
+
+/**
+ * Make "Submit application" impossible on this page: ignore the button for the
+ * script and for anyone clicking in the visible window, and drop the request.
+ */
+export async function blockSubmit(page: Page): Promise<void> {
+  await page.route(/submitApplication|onsiteApply.*action=submit/i, (route) => route.abort());
+  await page.addInitScript(() => {
+    const stop = (e: Event) => {
+      const hit = e
+        .composedPath()
+        .some(
+          (n) =>
+            n instanceof HTMLElement &&
+            n.matches("button,[role=button],input[type=submit]") &&
+            /submit application/i.test(`${n.getAttribute("aria-label") ?? ""} ${n.innerText || (n as HTMLInputElement).value || ""}`)
+        );
+      if (!hit) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    for (const type of ["pointerdown", "mousedown", "touchstart", "keydown", "click"]) window.addEventListener(type, stop, true);
+  });
+}
+
 const EASY_APPLY_BUTTON = 'a[aria-label*="Easy Apply"]:visible,button[aria-label*="Easy Apply"]:visible';
+
+/** The person said yes to this role, so the "look first" checks are settled. */
+const userApproved = (jobId: string): boolean => {
+  const rec = findApplication({ jobId });
+  return rec?.status === "approved" && rec.approved_by === "user";
+};
+
+/** Changes whenever something that affects the coverage score does. */
+export function cvFingerprint(): string {
+  const { skill_terms, titles } = loadPreferences();
+  return createHash("sha256")
+    .update(JSON.stringify([loadProfile(), loadCvVariants(PROFILE_PATH), skill_terms ?? null, titles]))
+    .digest("hex")
+    .slice(0, 16);
+}
 
 /** Everything that can be decided from the advert text alone. */
 function assess(job: JobEntry, jd: string, config: EasyApplyConfig) {
-  const reason = reviewReason(job.title, jd, config);
+  const reason = bansAi(jd)
+    ? "the employer bans AI in applications, so apply yourself"
+    : userApproved(job.id)
+      ? null
+      : reviewReason(job.title, jd, config);
   const target = { ...job, description: jd, keywords_matched: [] };
   const profile = applyCvVariant(
     keywordTailor(loadProfile(), target).profile,
     selectCvVariant(loadCvVariants(PROFILE_PATH), target)
   );
   const text = profileToAtsText(profile);
-  const ats = atsScore(`${job.title} ${jd}`, text).score;
-  const floor = loadPreferences().ats_min_score ?? 80;
+  const prefs = loadPreferences();
+  const { score: ats, wanted } = atsScore(`${job.title} ${jd}`, text, skillTermsFor(prefs) ?? undefined);
+  const floor = prefs.ats_min_score ?? 80;
+  const low =
+    wanted.length < MIN_ADVERT_TERMS
+      ? `the advert names only ${wanted.length} known skills, too few to compare`
+      : `CV covers ${ats}% of the advert's keywords, below ${floor}%`;
   const verdict: { outcome: EasyApplyOutcome; reason: string } | null =
     ats < floor
-      ? { outcome: "low_ats", reason: `CV covers ${ats}% of the advert's keywords, below ${floor}%` }
+      ? { outcome: "low_ats", reason: low }
       : reason
         ? { outcome: "needs_user", reason }
         : null;
@@ -375,7 +436,7 @@ function assess(job: JobEntry, jd: string, config: EasyApplyConfig) {
 
 async function applyToJob(page: Page, job: JobEntry, config: EasyApplyConfig, submit: boolean): Promise<Omit<EasyApplyResult, "job_id" | "company" | "title" | "url">> {
   const { head, jd } = await openJob(page, job.url);
-  if (/Applied \d|Applied now|Application submitted/i.test(head)) return { outcome: "already_applied" };
+  if (APPLIED_RE.test(head)) return { outcome: "already_applied" };
   if (/No longer accepting/i.test(head)) return { outcome: "closed", reason: "no longer accepting applications" };
 
   const { profile, text, ats, verdict } = assess(job, jd, config);
@@ -401,7 +462,25 @@ async function applyToJob(page: Page, job: JobEntry, config: EasyApplyConfig, su
   try {
     await gap();
     await openJob(page, job.url);
-    return { ats, ...(await completeForm(page, job, fileName, pdf, dir, ats, config, submit)) };
+    const filled = await completeForm(page, job, fileName, pdf, dir, ats, config, submit);
+    if (submit || filled.outcome !== "ready") return { ats, ...filled };
+    // Never trust "not submitted": ask LinkedIn.
+    await gap();
+    const after = await openJob(page, job.url);
+    if (!APPLIED_RE.test(after.head)) return { ats, ...filled };
+    const reason = "LinkedIn shows this as submitted even though this was a dry run";
+    updateApplication(job.id, {
+      company: job.company,
+      title: job.title,
+      external_url: job.url,
+      status: "submitted",
+      applied_at: new Date().toISOString(),
+      submitted_by: "unknown",
+      cv_path: pdf,
+      confirmation_evidence: "linkedin: job page shows the application as submitted",
+      notes: reason,
+    });
+    return { ats, outcome: "submitted", reason };
   } finally {
     await gap();
     await deleteCv(page, fileName).catch((e) => console.warn(`Could not remove ${fileName}: ${(e as Error).message}`));
@@ -502,12 +581,14 @@ export function recordOutcome(job: JobEntry, result: Pick<EasyApplyResult, "outc
     case "already_applied":
       updateApplication(job.id, { ...base, status: "submitted", submitted_by: "user", notes: "LinkedIn already shows this as applied" });
       return;
-    case "closed":
     case "low_ats":
+      updateApplication(job.id, { ...base, status: "parked", hold_reason: result.reason, scored_cv: cvFingerprint() });
+      return;
+    case "closed":
       updateApplication(job.id, { ...base, status: "parked", hold_reason: result.reason });
       return;
     case "needs_user":
-      updateApplication(job.id, { ...base, status: "asked", hold_reason: result.reason, digest_delivered: false });
+      updateApplication(job.id, { ...base, status: "asked", hold_reason: result.reason, approved_by: undefined, digest_delivered: false });
       return;
     case "error": {
       // One retry on a later day, then hand it over.
@@ -524,6 +605,29 @@ export function recordOutcome(job: JobEntry, result: Pick<EasyApplyResult, "outc
   }
 }
 
+/**
+ * Rescore roles parked only for low coverage once the CV has changed, and put
+ * the ones that now pass back in play: approved in auto mode, else asked.
+ */
+export function reopenParked(jobs: JobEntry[], config: EasyApplyConfig, status: "approved" | "asked"): string[] {
+  const cv = cvFingerprint();
+  const byId = new Map(jobs.map((j) => [j.id, j]));
+  const reopened: string[] = [];
+  for (const rec of listApplications(undefined, { status: "parked" })) {
+    const job = byId.get(rec.job_id);
+    if (!job || rec.scored_cv === cv || !/^CV covers \d+%/.test(rec.hold_reason ?? "")) continue;
+    if ((job.description ?? "").length < 400) continue;
+    if (assess(job, job.description ?? "", config).verdict?.outcome === "low_ats") continue;
+    updateApplication(
+      rec.job_id,
+      { company: rec.company, status, hold_reason: undefined, scored_cv: undefined, notes: "reopened: the CV now covers enough of the advert" },
+      { force: true }
+    );
+    reopened.push(rec.job_id);
+  }
+  return reopened;
+}
+
 const metaOf = (job: JobEntry) => ({ job_id: job.id, company: job.company, title: job.title, url: job.url });
 
 /** Screen on saved advert text, so LinkedIn pages are only opened for real prospects, best match first. */
@@ -531,7 +635,7 @@ export function screenJobs(jobs: JobEntry[], config: EasyApplyConfig): { prospec
   const rejected: EasyApplyResult[] = [];
   const prospects: { job: JobEntry; rank: number }[] = [];
   for (const job of jobs) {
-    if (appliedToCompany(job.company)) {
+    if (!userApproved(job.id) && appliedToCompany(job.company)) {
       rejected.push({ ...metaOf(job), outcome: "needs_user", reason: `already applied to another role at ${job.company}` });
       continue;
     }
@@ -555,7 +659,7 @@ export async function runEasyApplyBatch(
   jobs: JobEntry[],
   config: EasyApplyConfig,
   maxSubmissions: number,
-  opts: { /** False fills the form, stops before Submit and records nothing. */ submit?: boolean } = {}
+  opts: { /** False fills the form with Submit blocked, and records nothing unless LinkedIn shows it as submitted. */ submit?: boolean } = {}
 ): Promise<EasyApplyResult[]> {
   const live = opts.submit !== false;
   if (!jobs.length || maxSubmissions <= 0) return [];
@@ -565,6 +669,7 @@ export async function runEasyApplyBatch(
   let submitted = 0;
   let errors = 0;
   await withBrowserSession(async (page) => {
+    if (!live) await blockSubmit(page);
     let opened = 0;
     for (const job of prospects) {
       if (submitted >= maxSubmissions || errors >= 2 || opened >= MAX_ROLES_OPENED) break;
@@ -572,7 +677,7 @@ export async function runEasyApplyBatch(
       const meta = metaOf(job);
       if (isTerminalStatus(findApplication({ jobId: job.id })?.status)) continue;
       let outcome: Omit<EasyApplyResult, keyof typeof meta>;
-      if (appliedToCompany(job.company)) {
+      if (!userApproved(job.id) && appliedToCompany(job.company)) {
         outcome = { outcome: "needs_user", reason: `already applied to another role at ${job.company}` };
       } else {
         if (opened) await gap();
@@ -590,7 +695,7 @@ export async function runEasyApplyBatch(
       }
       if (live) recordOutcome(job, outcome);
       results.push({ ...meta, ...outcome });
-      if (outcome.outcome === "submitted") submitted++;
+      if (outcome.outcome === "submitted" || outcome.outcome === "ready") submitted++;
       if (outcome.outcome === "error") errors++;
       if (outcome.outcome === "stopped" || outcome.outcome === "unconfirmed") break;
     }

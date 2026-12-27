@@ -7,7 +7,7 @@ import { tailorQueue, tailorSingleFromBase, loadQueue } from "../cv/tailor.js";
 import { validateAll, printValidation } from "../cv/validate.js";
 import { searchJobs } from "../jobs/search.js";
 import { loadPreferences } from "../jobs/score.js";
-import { atsScore } from "../cv/ats-score.js";
+import { atsScore, skillTermsFor, skillTermsProblem } from "../cv/ats-score.js";
 import { activePerson } from "../person/context.js";
 import { isEnvEnabled, setEnvFlag } from "../person/env.js";
 import { recordApply, todayApplies } from "../orchestrate/ledger.js";
@@ -174,7 +174,14 @@ const handlers: Record<string, StepHandler> = {
         }
 
         if (prefs.ats_min_score) {
-          const ats = atsScore(`${job.title} ${job.description ?? ""}`, fs.readFileSync(cvPath, "utf8"));
+          const cvText = fs.readFileSync(cvPath, "utf8");
+          const problem = skillTermsProblem(prefs, cvText);
+          if (problem) {
+            console.warn(`Skip ${job.company} — ${job.title}: ${problem}`);
+            state.blockers.push(`${job.id}:skill_terms_missing`);
+            continue;
+          }
+          const ats = atsScore(`${job.title} ${job.description ?? ""}`, cvText, skillTermsFor(prefs) ?? undefined);
           console.log(`  ATS coverage ${ats.score}${ats.missing.length ? ` (missing: ${ats.missing.join(", ")})` : ""}`);
           if (ats.score < prefs.ats_min_score) {
             console.warn(`Skip ${job.company} — ${job.title}: ATS ${ats.score} < ${prefs.ats_min_score}`);

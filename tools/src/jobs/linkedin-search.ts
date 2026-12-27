@@ -3,6 +3,7 @@ import fs from "node:fs";
 import type { Page } from "playwright";
 import { withBrowserSession } from "../apply/linkedin.js";
 import { loadPreferences, scoreJob, filterJobTitle } from "./score.js";
+import { loadRejected, rememberRejected } from "./seen.js";
 import { OUTPUT_ROOT } from "../paths.js";
 import type { JobEntry, Preferences } from "../types.js";
 
@@ -54,9 +55,17 @@ async function scrollJobList(page: Page, rounds = 6): Promise<void> {
   }
 }
 
-function buildSearchUrl(keywords: string, location: string, easyApplyOnly: boolean): string {
-  // Past month only: older postings are mostly closed by the time we apply.
-  const base = `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(keywords)}&location=${encodeURIComponent(location)}&f_TPR=r2592000`;
+/** A search that ran within this many days only needs the newest adverts. */
+const RECENT_SEARCH_DAYS = 5;
+
+export function searchedRecently(jobs: Pick<JobEntry, "scraped_at">[], now: Date = new Date()): boolean {
+  return jobs.some((j) => now.getTime() - Date.parse(j.scraped_at ?? "") < RECENT_SEARCH_DAYS * 86_400_000);
+}
+
+export function buildSearchUrl(keywords: string, location: string, easyApplyOnly: boolean, newestOnly = false): string {
+  // First search: best matches of the past month (older ones are mostly closed). Daily: past week, newest first.
+  const window = newestOnly ? "f_TPR=r604800&sortBy=DD" : "f_TPR=r2592000";
+  const base = `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(keywords)}&location=${encodeURIComponent(location)}&${window}`;
   return easyApplyOnly ? `${base}&f_AL=true` : base;
 }
 
@@ -131,7 +140,7 @@ async function scrapePage(
   maxResults: number,
   tagEasyApply = false,
   existingIds: Set<string>
-): Promise<{ jobs: JobEntry[]; cardsFound: number }> {
+): Promise<{ jobs: JobEntry[]; cardsFound: number; cardIds: string[] }> {
   const results = await scrapeResultCards(page);
   if (results.length > 0) return collectFromResults(results, prefs, maxResults, tagEasyApply, existingIds);
 
@@ -277,7 +286,7 @@ async function scrapePage(
     }
   }
   console.log(`  Cards: ${cards.length}, new: ${jobs.length}, rejected: ${rejected}, already in queue: ${skipped}`);
-  return { jobs, cardsFound: cards.length };
+  return { jobs, cardsFound: cards.length, cardIds: jobs.map((j) => j.id) };
 }
 
 /** Title/location filter only; descriptions are fetched afterwards, once per unique job. */
@@ -287,7 +296,7 @@ function collectFromResults(
   maxResults: number,
   tagEasyApply: boolean,
   existingIds: Set<string>
-): { jobs: JobEntry[]; cardsFound: number } {
+): { jobs: JobEntry[]; cardsFound: number; cardIds: string[] } {
   const jobs: JobEntry[] = [];
   for (const c of cards) {
     const id = `linkedin-${c.id}`;
@@ -312,11 +321,12 @@ function collectFromResults(
     if (jobs.length >= maxResults) break;
   }
   console.log(`  Cards: ${cards.length}, new: ${jobs.length}`);
-  return { jobs, cardsFound: cards.length };
+  return { jobs, cardsFound: cards.length, cardIds: cards.map((c) => `linkedin-${c.id}`) };
 }
 
 async function hydrateDescriptions(page: Page, jobs: JobEntry[], prefs: Preferences): Promise<JobEntry[]> {
   const kept: JobEntry[] = [];
+  const rejected: string[] = [];
   let limited = false;
   for (const [i, job] of jobs.entries()) {
     // Legacy-layout jobs already carry their full description.
@@ -336,7 +346,10 @@ async function hydrateDescriptions(page: Page, jobs: JobEntry[], prefs: Preferen
     job.match_score = score;
     job.keywords_matched = matched;
     if (score >= prefs.min_match_score) kept.push(job);
+    else if ((job.description ?? "").length >= 400) rejected.push(job.id);
   }
+  rememberRejected(prefs, rejected);
+  if (rejected.length) console.log(`  Read and rejected: ${rejected.length} (won't be opened again)`);
   return kept;
 }
 
@@ -346,8 +359,10 @@ export function interleave<T>(lists: T[][]): T[] {
   return Array.from({ length: longest }, (_, i) => lists.flatMap((l) => (i < l.length ? [l[i]] : []))).flat();
 }
 
-async function runLinkedInSearch(page: Page, maxResults: number, existingIds: Set<string>): Promise<JobEntry[]> {
+async function runLinkedInSearch(page: Page, maxResults: number, queuedIds: Set<string>, newestOnly: boolean): Promise<JobEntry[]> {
   const prefs = loadPreferences();
+  const existingIds = new Set([...queuedIds, ...Object.keys(loadRejected(prefs))]);
+  const cardsSeen = new Set<string>(existingIds);
   const easyOnly = prefs.linkedin_easy_apply_only ?? false;
   const defaultLoc = prefs.locations[0] ?? "Singapore";
   const queries: { keywords: string; easyApply: boolean }[] = prefs.search_queries?.length
@@ -367,7 +382,7 @@ async function runLinkedInSearch(page: Page, maxResults: number, existingIds: Se
     try {
       let start = 0;
       while (found.length < maxResults && start < 50) {
-        const searchUrl = buildSearchUrl(keywords, defaultLoc, easyApply) + (start > 0 ? `&start=${start}` : "");
+        const searchUrl = buildSearchUrl(keywords, defaultLoc, easyApply, newestOnly) + (start > 0 ? `&start=${start}` : "");
         console.log(`Searching: ${keywords}${easyApply ? " (Easy Apply only)" : ""} (start=${start})`);
         await page.goto(searchUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
         const ready = await waitForJobsOrLogin(page, 20000);
@@ -380,7 +395,6 @@ async function runLinkedInSearch(page: Page, maxResults: number, existingIds: Se
         }
         
         pagesRead++;
-        const initialSize = seen.size;
         const batch = await scrapePage(page, prefs, maxResults, easyApply, existingIds);
         for (const job of batch.jobs) {
           const existing = seen.get(job.id);
@@ -395,8 +409,11 @@ async function runLinkedInSearch(page: Page, maxResults: number, existingIds: Se
           }
         }
         
-        if (seen.size === initialSize) {
-          console.log(`  No new jobs added from page (cards found: ${batch.cardsFound}), moving to next search term.`);
+        // Stop only when the page held nothing unfamiliar; matches can still sit on the next page.
+        const unfamiliar = batch.cardIds.filter((id) => !cardsSeen.has(id));
+        unfamiliar.forEach((id) => cardsSeen.add(id));
+        if (!unfamiliar.length) {
+          console.log(`  Nothing unfamiliar on this page (cards found: ${batch.cardsFound}), moving to next search term.`);
           break;
         }
         
@@ -420,7 +437,12 @@ async function runLinkedInSearch(page: Page, maxResults: number, existingIds: Se
   return jobs;
 }
 
-export async function linkedInSearchJobs(maxResults = 15, page?: Page, existingIds = new Set<string>()): Promise<JobEntry[]> {
-  if (page) return runLinkedInSearch(page, maxResults, existingIds);
-  return withBrowserSession((p) => runLinkedInSearch(p, maxResults, existingIds));
+export async function linkedInSearchJobs(
+  maxResults = 15,
+  page?: Page,
+  existingIds = new Set<string>(),
+  newestOnly = false
+): Promise<JobEntry[]> {
+  if (page) return runLinkedInSearch(page, maxResults, existingIds, newestOnly);
+  return withBrowserSession((p) => runLinkedInSearch(p, maxResults, existingIds, newestOnly));
 }

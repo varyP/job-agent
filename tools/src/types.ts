@@ -119,6 +119,10 @@ export interface ApplicationRecord {
   last_dry_run_at?: string;
   /** Why automatic apply handed this role back; set means never retry it unasked. */
   hold_reason?: string;
+  /** "user" once the person said yes to this exact role; the sweep's own approvals leave it unset. */
+  approved_by?: string;
+  /** Fingerprint of the CV that was scored too low, so the role is only rescored after the CV changes. */
+  scored_cv?: string;
   /** Failed automatic attempts so far. */
   apply_attempts?: number;
   source?: string;
@@ -153,6 +157,8 @@ export interface RunState {
 export interface Preferences {
   /** JD must match this (case-insensitive) once a full description is known. */
   required_jd_pattern?: string;
+  /** Skills adverts in this field ask for, including ones the person lacks. "a | b" are spellings of one skill. */
+  skill_terms?: string[];
   /** CV keyword coverage to aim for, and the floor below which a live apply is refused. */
   ats_target_score?: number;
   ats_min_score?: number;

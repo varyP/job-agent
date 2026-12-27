@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import { activePerson } from "../person/context.js";
 import { loadProfile, hasUnresolvedClaims } from "../profile.js";
+import { loadPreferences } from "../jobs/score.js";
+import { skillTermsProblem } from "./ats-score.js";
 import { auditDefaultOutputs } from "./audit-artifact.js";
+import { profileToAtsText } from "./generate.js";
 import { BASE_CV_TXT, MAIN_TEX } from "../paths.js";
 
 export interface ValidationResult {
@@ -25,6 +28,9 @@ export function validateProfile(strict = false): ValidationResult {
       if (strict) errors.push(msg);
       else warnings.push(msg);
     }
+
+    const problem = skillTermsProblem(loadPreferences(), profileToAtsText(profile));
+    if (problem) warnings.push(problem);
 
     if (profile.projects?.some((p) => p.note)) {
       warnings.push("Projects have known PDF inconsistencies — verify before live apply");

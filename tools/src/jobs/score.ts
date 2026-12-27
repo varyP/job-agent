@@ -15,6 +15,11 @@ const DEFAULT_QA_TITLE_RE =
 const QA_TITLE_HINT_RE =
   /\b(qa|quality assurance|quality engineering|test lead|automation tester|sdet)\b/i;
 
+/** True when the person is looking for software testing roles. */
+export function isQaPerson(prefs: Pick<Preferences, "titles">): boolean {
+  return prefs.titles.some((t) => QA_TITLE_HINT_RE.test(t));
+}
+
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -23,7 +28,7 @@ function buildTitleRegex(prefs: Preferences): RegExp {
   if (prefs.title_pattern) {
     return new RegExp(prefs.title_pattern, "i");
   }
-  if (prefs.titles.some((t) => QA_TITLE_HINT_RE.test(t))) {
+  if (isQaPerson(prefs)) {
     return DEFAULT_QA_TITLE_RE;
   }
   const tokens = new Set<string>();
@@ -94,7 +99,7 @@ export function filterJobTitle(title: string, prefs: Preferences): boolean {
 }
 
 export function mockSearchJobs(prefs: Preferences): JobEntry[] {
-  const isQa = prefs.titles.some((t) => QA_TITLE_HINT_RE.test(t));
+  const isQa = isQaPerson(prefs);
   const loc = prefs.locations[0] ?? "Singapore";
   const samples = isQa
     ? [

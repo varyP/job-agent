@@ -434,6 +434,9 @@ function registerDecisionCommand(
           if (!company) {
             throw new Error(`Cannot determine company for job "${id}" (missing in tracker and queue)`);
           }
+          if (existing?.status === "submitted") {
+            throw new Error(`${id} (${company}) is already submitted, so it can't be changed to ${targetStatus}`);
+          }
           const rec = updateApplication(
             id,
             {
@@ -443,8 +446,11 @@ function registerDecisionCommand(
               external_url: existing?.external_url ?? q?.external_url ?? q?.url,
               status: targetStatus,
               applicant: person.applicantKey,
+              // The person has decided, so whatever the tool was waiting on is settled.
+              hold_reason: undefined,
+              approved_by: targetStatus === "approved" ? "user" : undefined,
             },
-            { dir: person.paths.applicationsDir }
+            { dir: person.paths.applicationsDir, force: true }
           );
           updated.push(rec);
         }
