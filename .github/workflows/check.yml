@@ -13,6 +13,10 @@ jobs:
         working-directory: tools
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The PR's own commits, not GitHub's temporary merge commit, which carries the account's email.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
