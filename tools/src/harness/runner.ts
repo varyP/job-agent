@@ -10,7 +10,7 @@ import { loadPreferences } from "../jobs/score.js";
 import { atsScore, skillTermsFor, skillTermsProblem } from "../cv/ats-score.js";
 import { activePerson } from "../person/context.js";
 import { isEnvEnabled, setEnvFlag } from "../person/env.js";
-import { recordApply, todayApplies } from "../orchestrate/ledger.js";
+import { dailyApplyCap, recordApply, todayApplies } from "../orchestrate/ledger.js";
 import { enforceAgentPolicy } from "../agent/policy.js";
 import { withBrowserSession, closeSharedBrowser, getSharedBrowser } from "../apply/linkedin.js";
 import { closeAtsBrowsers, getAtsPage } from "../apply/ats/browser.js";
@@ -128,7 +128,7 @@ const handlers: Record<string, StepHandler> = {
         : allJobs.filter((j) => j.match_score >= prefs.min_match_score && j.status === "tailored");
 
     let applied = 0;
-    const effectiveDailyCap = Math.min(person.manifest.auto_apply.daily_cap, prefs.daily_apply_cap);
+    const effectiveDailyCap = dailyApplyCap(person, prefs);
     const remainingDaily = Math.max(0, effectiveDailyCap - todayApplies(person));
     const cap = ctx.live ? Math.min(ctx.maxApplies, remainingDaily) : jobs.length;
     const queue = loadQueue();

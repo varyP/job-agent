@@ -651,7 +651,7 @@ export function screenJobs(jobs: JobEntry[], config: EasyApplyConfig): { prospec
   return { prospects: prospects.map((p) => p.job), rejected };
 }
 
-/** Roles opened per run; LinkedIn starts refusing after roughly ten quick views. */
+/** Roles opened per run unless the person set no daily limit; LinkedIn starts refusing after roughly ten quick views. */
 const MAX_ROLES_OPENED = 8;
 
 /** Try each job in order until `maxSubmissions` is reached or LinkedIn pushes back. */
@@ -666,13 +666,14 @@ export async function runEasyApplyBatch(
   const { prospects, rejected: results } = screenJobs(jobs, config);
   if (live) for (const r of results) recordOutcome(jobs.find((j) => j.id === r.job_id)!, r);
   if (!prospects.length) return results;
+  const maxOpened = maxSubmissions === Infinity ? Infinity : MAX_ROLES_OPENED;
   let submitted = 0;
   let errors = 0;
   await withBrowserSession(async (page) => {
     if (!live) await blockSubmit(page);
     let opened = 0;
     for (const job of prospects) {
-      if (submitted >= maxSubmissions || errors >= 2 || opened >= MAX_ROLES_OPENED) break;
+      if (submitted >= maxSubmissions || errors >= 2 || opened >= maxOpened) break;
       checkEmergencyStop();
       const meta = metaOf(job);
       if (isTerminalStatus(findApplication({ jobId: job.id })?.status)) continue;

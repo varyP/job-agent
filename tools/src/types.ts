@@ -172,7 +172,8 @@ export interface Preferences {
   exclude_titles: string[];
   requires_sponsorship?: boolean;
   sponsorship_note?: string;
-  daily_apply_cap: number;
+  /** `none` means no limit. */
+  daily_apply_cap: number | "none";
   dry_run_default: boolean;
   emergency_stop_file: string;
   agent_id: string;

@@ -113,7 +113,8 @@ facts from the profile. Show the person which jobs it found and what it would do
 Tell them first: LinkedIn does not allow automation and can restrict an account that uses it. This is
 their decision.
 
-In `agents/<id>/agent.yaml` set `auto_apply.live: true`, a low `daily_cap` such as 3, and the mode:
+In `agents/<id>/agent.yaml` set `auto_apply.live: true`, a low `daily_cap` such as 3 (`none` removes the limit,
+if `daily_apply_cap` in `preferences.yaml` is also `none`), and the mode:
 
 - `ask_once` (start here): applies only to jobs the person approved with `approve --job <ids>`.
 - `auto`: also applies to new matches **without asking first**. Use it only if the person chooses it

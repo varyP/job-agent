@@ -26,7 +26,8 @@ export const ScheduleSchema = z.object({
 
 export const AutoApplyConfigSchema = z.object({
   mode: z.enum(["dry_run", "ask_once", "auto"]).default("ask_once"),
-  daily_cap: z.number().int().positive().default(5),
+  /** `none` means no limit, held as Infinity. */
+  daily_cap: z.union([z.number().int().positive(), z.literal("none").transform(() => Infinity)]).default(5),
   min_score: z.number().min(0).max(1).default(0.8),
   live: z.boolean().default(false),
 });

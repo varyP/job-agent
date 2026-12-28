@@ -18,7 +18,7 @@ import { listPendingLlmRequests } from "../llm/requests.js";
 import { loadEasyApplyConfig, reopenParked, runEasyApplyBatch, type EasyApplyResult } from "../apply/easy-apply.js";
 import { withPersonRunLock } from "./cron.js";
 import { publishSummary } from "./summary.js";
-import { dateKeyInTz, todayApplies } from "./ledger.js";
+import { dailyApplyCap, dateKeyInTz, todayApplies } from "./ledger.js";
 import type { JobEntry } from "../types.js";
 
 export type AutoApplyMode = "dry_run" | "ask_once" | "auto";
@@ -42,6 +42,7 @@ export interface AutoApplyResult {
   person: string;
   mode: AutoApplyMode;
   live: boolean;
+  /** Infinity when there is no limit (null in JSON output). */
   daily_cap: number;
   used_today: number;
   remaining_before: number;
@@ -162,7 +163,7 @@ export async function runAutoApply(
     }
 
     const prefs = loadPreferences();
-    const dailyCap = Math.min(person.manifest.auto_apply.daily_cap, prefs.daily_apply_cap);
+    const dailyCap = dailyApplyCap(person, prefs);
     const usedToday = todayApplies(person);
     const remainingBefore = Math.max(0, dailyCap - usedToday);
     const batchLimit = opts.max && opts.max > 0 ? Math.min(opts.max, remainingBefore) : remainingBefore;

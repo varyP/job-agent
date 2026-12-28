@@ -221,7 +221,8 @@ export function runCronTick(opts: CronOptions = {}): CronTickResult {
             const command = keepAwake ? "/usr/bin/caffeinate" : process.execPath;
             const res = spawnSync(command, keepAwake ? ["-dims", process.execPath, ...args] : args, {
               encoding: "utf8",
-              timeout: 45 * 60 * 1000,
+              // With no daily limit a run can work through many roles, each with pauses.
+              timeout: (task === "auto_apply" && person.manifest.auto_apply.daily_cap === Infinity ? 240 : 45) * 60 * 1000,
               maxBuffer: 16 * 1024 * 1024,
               stdio: ["ignore", "pipe", errFd],
               env: {

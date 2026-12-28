@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { PersonContext } from "../person/context.js";
 import { listApplications } from "../memory/applications.js";
+import type { Preferences } from "../types.js";
 
 export interface LedgerDay {
   date: string;
@@ -75,6 +76,12 @@ export function writeLedger(person: PersonContext, ledger: CronLedger): void {
  * and not self-reported by the user). Prevents multiple ticks on the same day
  * from exceeding cap (F2).
  */
+/** The lower of the two daily limits; Infinity when both are `none`. */
+export function dailyApplyCap(person: PersonContext, prefs: Pick<Preferences, "daily_apply_cap">): number {
+  const own = prefs.daily_apply_cap === "none" ? Infinity : prefs.daily_apply_cap;
+  return Math.min(person.manifest.auto_apply.daily_cap, own);
+}
+
 export function todayApplies(person: PersonContext, now: Date = new Date()): number {
   const tz = person.manifest.schedule.timezone;
   const ledger = readLedger(person, now);

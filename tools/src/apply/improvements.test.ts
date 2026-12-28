@@ -11,6 +11,7 @@ import { buildSearchUrl, searchedRecently } from "../jobs/linkedin-search.js";
 import { loadRejected, rememberRejected } from "../jobs/seen.js";
 import { loadPreferences } from "../jobs/score.js";
 import { loadApplication, updateApplication } from "../memory/applications.js";
+import { dailyApplyCap } from "../orchestrate/ledger.js";
 import { runAutoApply, selectAutoApplyCandidates } from "../orchestrate/auto-apply.js";
 import { buildSummary, reminderText } from "../orchestrate/summary.js";
 import { activatePerson, loadPerson } from "../person/context.js";
@@ -210,4 +211,20 @@ test("a dry run can't press Submit, by script, mouse or keyboard", async () => {
   } finally {
     await browser.close();
   }
+});
+
+test("a daily cap of none removes the limit only when both files say so", () => {
+  const { repo, person } = setup();
+  assert.equal(dailyApplyCap(person, { daily_apply_cap: "none" }), 5);
+  const file = path.join(repo, "agents/tester/agent.yaml");
+  const manifest = parseYaml(fs.readFileSync(file, "utf8"));
+  manifest.auto_apply.daily_cap = "none";
+  fs.writeFileSync(file, stringifyYaml(manifest));
+  const free = loadPerson("tester", repo);
+  assert.equal(dailyApplyCap(free, { daily_apply_cap: 25 }), 25);
+  assert.equal(dailyApplyCap(free, { daily_apply_cap: "none" }), Infinity);
+  activatePerson(free);
+  const many = Array.from({ length: 30 }, (_, i) => job(i + 1, `Company ${i + 1}`));
+  saveQueue(free.paths.jobsQueue, many);
+  assert.equal(selectAutoApplyCandidates(free, "auto", dailyApplyCap(free, { daily_apply_cap: "none" }), { live: true }).length, 30);
 });
