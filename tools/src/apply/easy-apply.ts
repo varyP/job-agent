@@ -112,6 +112,22 @@ export function advertisedMaxSalary(text: string): number | null {
   return max;
 }
 
+/** The advert says a remote hire may live outside the employer's country. */
+const ANYWHERE_RE =
+  /work(ing)? from anywhere|anywhere in the world|remote[ ,(:-]{1,4}(worldwide|global(ly)?|international(ly)?|anywhere)\b|(candidates|applicants|hir(e|ing)|talent)[^.]{0,30}\b(worldwide|globally|from any(where| country))|(based|located|residing|reside) (anywhere )?in (singapore|apac|asia)/i;
+
+/** A job listed outside the home country needs an explicit "from anywhere" before it is applied to. */
+export function abroadReason(location: string | undefined, jd: string, home = "singapore"): string | null {
+  if (!location || location.toLowerCase().includes(home) || ANYWHERE_RE.test(jd)) return null;
+  return `listed in ${location}; the advert doesn't say it can be done from ${home[0].toUpperCase()}${home.slice(1)}`;
+}
+
+/** Saved visa, work-permission and pay answers were given for the home country only. */
+export function answersFor(location: string | undefined, config: EasyApplyConfig, home = "singapore"): EasyApplyConfig {
+  if (!location || location.toLowerCase().includes(home)) return config;
+  return { ...config, answers: config.answers.filter((a) => !/sponsor|authori|salary/i.test(a.match.source)) };
+}
+
 /** Reason a person should look first, or null when the job is safe to automate. */
 export function reviewReason(title: string, jd: string, config: EasyApplyConfig): string | null {
   const flags = [...(`${title}\n${jd}`.match(config.review ?? REVIEW_RE) ?? []), ...(title.match(config.review_title ?? REVIEW_TITLE_RE) ?? [])];
@@ -411,7 +427,7 @@ function assess(job: JobEntry, jd: string, config: EasyApplyConfig) {
     ? "the employer bans AI in applications, so apply yourself"
     : userApproved(job.id)
       ? null
-      : reviewReason(job.title, jd, config);
+      : reviewReason(job.title, jd, config) ?? abroadReason(job.location, jd);
   const target = { ...job, description: jd, keywords_matched: [] };
   const profile = applyCvVariant(
     keywordTailor(loadProfile(), target).profile,
@@ -462,7 +478,7 @@ async function applyToJob(page: Page, job: JobEntry, config: EasyApplyConfig, su
   try {
     await gap();
     await openJob(page, job.url);
-    const filled = await completeForm(page, job, fileName, pdf, dir, ats, config, submit);
+    const filled = await completeForm(page, job, fileName, pdf, dir, ats, answersFor(job.location, config), submit);
     if (submit || filled.outcome !== "ready") return { ats, ...filled };
     // Never trust "not submitted": ask LinkedIn.
     await gap();
