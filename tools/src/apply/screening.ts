@@ -128,7 +128,7 @@ export function matchAnswer(question: string, map: ScreeningMap, required = fals
       map["If Yes, please briefly describe your experience"];
     return finalizeAnswer(entry?.answer ?? entry?.answer_if_required ?? null);
   }
-  if (q.includes("authorized") || q.includes("legally")) {
+  if ((q.includes("authorized") || q.includes("legally")) && q.includes("singapore")) {
     return finalizeAnswer(map["Are you legally authorized to work in Singapore?"]?.answer ?? null);
   }
   if (q.includes("salary") || q.includes("compensation")) {

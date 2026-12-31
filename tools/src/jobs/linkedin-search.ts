@@ -62,11 +62,11 @@ export function searchedRecently(jobs: Pick<JobEntry, "scraped_at">[], now: Date
   return jobs.some((j) => now.getTime() - Date.parse(j.scraped_at ?? "") < RECENT_SEARCH_DAYS * 86_400_000);
 }
 
-export function buildSearchUrl(keywords: string, location: string, easyApplyOnly: boolean, newestOnly = false): string {
+export function buildSearchUrl(keywords: string, location: string, easyApplyOnly: boolean, newestOnly = false, remoteOnly = false): string {
   // First search: best matches of the past month (older ones are mostly closed). Daily: past week, newest first.
   const window = newestOnly ? "f_TPR=r604800&sortBy=DD" : "f_TPR=r2592000";
   const base = `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(keywords)}&location=${encodeURIComponent(location)}&${window}`;
-  return easyApplyOnly ? `${base}&f_AL=true` : base;
+  return `${base}${remoteOnly ? "&f_WT=2" : ""}${easyApplyOnly ? "&f_AL=true" : ""}`;
 }
 
 export interface ResultCard {
@@ -365,25 +365,28 @@ async function runLinkedInSearch(page: Page, maxResults: number, queuedIds: Set<
   const cardsSeen = new Set<string>(existingIds);
   const easyOnly = prefs.linkedin_easy_apply_only ?? false;
   const defaultLoc = prefs.locations[0] ?? "Singapore";
-  const queries: { keywords: string; easyApply: boolean }[] = prefs.search_queries?.length
-    ? prefs.search_queries.map((keywords) => ({ keywords, easyApply: easyOnly }))
+  const queries: { keywords: string; easyApply: boolean; location?: string; remote?: boolean }[] = prefs.search_queries?.length
+    ? prefs.search_queries.map((q) => ({ easyApply: easyOnly, ...(typeof q === "string" ? { keywords: q } : q) }))
     : [
         { keywords: prefs.keywords.slice(0, 3).join(" "), easyApply: easyOnly },
         ...prefs.titles.slice(0, 3).map((t) => ({ keywords: `${t} ${defaultLoc}`, easyApply: easyOnly })),
       ];
 
+  // Every search term should be able to contribute at least two jobs.
+  maxResults = Math.max(maxResults, queries.length * 2);
+
   const seen = new Map<string, JobEntry>();
   const perQuery: JobEntry[][] = [];
   let pagesRead = 0;
 
-  for (const { keywords, easyApply } of queries) {
+  for (const { keywords, easyApply, location = defaultLoc, remote } of queries) {
     const found: JobEntry[] = [];
     perQuery.push(found);
     try {
       let start = 0;
       while (found.length < maxResults && start < 50) {
-        const searchUrl = buildSearchUrl(keywords, defaultLoc, easyApply, newestOnly) + (start > 0 ? `&start=${start}` : "");
-        console.log(`Searching: ${keywords}${easyApply ? " (Easy Apply only)" : ""} (start=${start})`);
+        const searchUrl = buildSearchUrl(keywords, location, easyApply, newestOnly, remote) + (start > 0 ? `&start=${start}` : "");
+        console.log(`Searching: ${keywords} in ${location}${remote ? " (remote)" : ""}${easyApply ? " (Easy Apply only)" : ""} (start=${start})`);
         await page.goto(searchUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
         const ready = await waitForJobsOrLogin(page, 20000);
         if (!ready) {

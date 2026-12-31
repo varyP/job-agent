@@ -71,6 +71,14 @@ const QA_TERMS: SkillTerms = {
   linux: /\blinux\b|\bunix\b/i,
   kafka: /kafka/i,
   security: /security test|penetration/i,
+  roadmap: /road ?map/i,
+  "product management": /product (management|strategy|vision|lifecycle|ownership)/i,
+  "user research": /(user|customer|market) research|product discovery/i,
+  "go-to-market": /go[- ]to[- ]market|\bgtm\b/i,
+  "product analytics": /product analytics|a\/b test|\bkpis? for (the )?product/i,
+  prioritisation: /prioriti[sz](e|ation) (the )?(backlog|features)|backlog/i,
+  stakeholders: /stakeholder management|manag\w+ stakeholders/i,
+  "ux design": /\bfigma\b|wireframe|prototyp/i,
   "ai/llm": /\bllms?\b|generative ai|\bgenai\b|ai agents?/i,
 };
 

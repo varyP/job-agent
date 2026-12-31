@@ -56,7 +56,7 @@ const SETTINGS_URL = "https://www.linkedin.com/jobs/application-settings/";
 const CONTACT_FIELDS = /^(email|phone country code|phone|mobile phone number|first name|last name)\b/i;
 /** Requirements a person should look at before applying. */
 const REVIEW_RE =
-  /singaporeans?( only)?|\bcitizens?\b|permanent residents?|\bPRs?\b|mandarin|chinese|malay\b|servicenow|murex|avaloq|flexcube|cardlink|no (visa|sponsor)\w*|1[3-9]\+? years/gi;
+  /singaporeans?( only)?|\bcitizens?\b|permanent residents?|\bPRs?\b|mandarin|chinese|malay\b|servicenow|murex|avaloq|flexcube|cardlink|no (visa|sponsor)\w*|1[3-9]\+? years|authori[sz]ed to work in the (u\.?s\.?a?\b|united states)|(reside|located|based) in the (u\.?s\.?a?\b|united states)|\bUS[- ]based\b|\bW-?2\b|security clearance/gi;
 /** Only meaningful in the title: senior adverts often say "mentor junior testers". */
 const REVIEW_TITLE_RE = /\bintern(ship)?\b|\bjunior\b|\bgraduate\b|entry.level|early careers?|semiconductor|embedded|hardware/gi;
 
