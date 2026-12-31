@@ -166,7 +166,7 @@ export interface Preferences {
   titles: string[];
   title_pattern?: string;
   /** A string searches the first location; an object can name another, remote-only if wanted. */
-  search_queries?: (string | { keywords: string; location?: string; remote?: boolean })[];
+  search_queries?: (string | { keywords: string; location?: string; geo_id?: number; remote?: boolean })[];
   keywords: string[];
   sites: { name: string; enabled: boolean }[];
   exclude_companies: string[];
